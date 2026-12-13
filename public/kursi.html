@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pilih Tempat Duduk – Nobar Amal "The Sun Gazer"</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <nav class="nav solid">
+    <a class="brand" href="/">Nobar Amal<small>Satu Umat · Majelis 70</small></a>
+    <div class="nav-links"><a href="/pesan">Ubah data diri</a></div>
+  </nav>
+
+  <main class="page">
+    <div class="page-head">
+      <div>
+        <h1>Pilih Tempat Duduk</h1>
+        <div class="sub">The Sun Gazer · CGV fX Sudirman · Sabtu, 26 Des 2026 · 09.30 WIB</div>
+      </div>
+      <div class="who" id="who">Memuat…</div>
+    </div>
+
+    <div class="seat-stage">
+      <div class="screen">SCREEN</div>
+      <div class="stage-label">STAGE</div>
+      <div id="seatmap"><p class="empty">Memuat denah kursi…</p></div>
+      <div class="legend">
+        <span><i style="background:var(--seat)"></i>Tersedia</span>
+        <span><i style="background:var(--red)"></i>Pilihan Anda</span>
+        <span><i style="background:var(--seat-taken);border:1px solid #444"></i>Sudah dipesan</span>
+      </div>
+    </div>
+  </main>
+
+  <div class="checkout-bar">
+    <div class="checkout-inner">
+      <div class="checkout-info">
+        Kursi dipilih: <b id="selSeats">–</b><br>
+        <span id="selCount">0</span> × Rp 100.000 = <span class="total" id="selTotal">Rp 0</span>
+      </div>
+      <button class="btn btn-red" id="checkout" disabled>Pesan Sekarang</button>
+    </div>
+  </div>
+
+  <div class="modal-backdrop hidden" id="confirm" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal">
+      <div class="modal-head"><h2 id="confirmTitle">Konfirmasi Pemesanan</h2></div>
+      <div class="modal-body">
+        <table class="rows" id="confirmRows"></table>
+        <p style="color:#999;font-size:13px;margin:4px 0 0">Kursi yang sudah dipesan tidak dapat diubah melalui aplikasi. Hubungi panitia bila perlu perubahan.</p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-gray btn-sm" id="cancelConfirm">Kembali</button>
+        <button class="btn btn-red btn-sm" id="doBook">Ya, Pesan</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/common.js"></script>
+  <script>
+  (async () => {
+    const reg = App.session.get();
+    if (!reg || !reg.token) { location.replace('/pesan'); return; }
+
+    const mapEl = document.getElementById('seatmap');
+    const btnCheckout = document.getElementById('checkout');
+    const modal = document.getElementById('confirm');
+    const selected = new Set();
+    let booked = new Set();
+    let layout, event, expiresAt;
+
+    // Pastikan sesi pemesanan masih berlaku
+    try {
+      const info = await App.api('/api/register?token=' + encodeURIComponent(reg.token));
+      expiresAt = info.expiresAt;
+    } catch (err) {
+      App.session.clear();
+      alert(err.message);
+      location.replace('/pesan');
+      return;
+    }
+
+    const who = document.getElementById('who');
+    who.replaceChildren(
+      'Pemesan: ', App.el('b', {}, reg.name), ' · ', App.formatWa(reg.whatsapp), App.el('br'),
+      'Sisa waktu memilih: ', App.el('span', { class: 'timer', id: 'timer' }, '--:--')
+    );
+    const timerEl = document.getElementById('timer');
+    const tick = () => {
+      const left = Math.max(0, expiresAt - Date.now());
+      const m = Math.floor(left / 60000), s = Math.floor(left % 60000 / 1000);
+      timerEl.textContent = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+      if (left <= 0) {
+        clearInterval(timerId);
+        App.session.clear();
+        alert('Waktu memilih kursi telah habis. Silakan isi data diri kembali.');
+        location.replace('/pesan');
+      }
+    };
+    const timerId = setInterval(tick, 1000);
+    tick();
+
+    const data = await App.api('/api/event');
+    layout = data.layout;
+    event = data.event;
+
+    function render() {
+      App.renderSeatMap(mapEl, layout, { booked, selected, onClick: toggle });
+      const list = [...selected];
+      document.getElementById('selSeats').textContent = list.length ? list.join(', ') : '–';
+      document.getElementById('selCount').textContent = list.length;
+      document.getElementById('selTotal').textContent = App.rupiah(list.length * event.price);
+      btnCheckout.disabled = list.length === 0;
+    }
+
+    function toggle(id) {
+      if (booked.has(id)) return;
+      if (selected.has(id)) selected.delete(id);
+      else {
+        if (selected.size >= event.maxSeatsPerOrder) {
+          App.toast(`Maksimal ${event.maxSeatsPerOrder} kursi per pemesanan.`);
+          return;
+        }
+        selected.add(id);
+      }
+      render();
+    }
+
+    async function refreshSeats(notify) {
+      try {
+        const s = await App.api('/api/seats');
+        booked = new Set(s.booked);
+        const lost = [...selected].filter(id => booked.has(id));
+        lost.forEach(id => selected.delete(id));
+        if (lost.length && notify) App.toast(`Kursi ${lost.join(', ')} baru saja dipesan orang lain dan dihapus dari pilihan Anda.`, 6000);
+        render();
+      } catch { /* coba lagi pada interval berikutnya */ }
+    }
+
+    await refreshSeats(false);
+    setInterval(() => { if (modal.classList.contains('hidden')) refreshSeats(true); }, 5000);
+
+    btnCheckout.addEventListener('click', () => {
+      const list = [...selected];
+      const rows = document.getElementById('confirmRows');
+      rows.replaceChildren(
+        ...[
+          ['Nama', reg.name],
+          ['WhatsApp', App.formatWa(reg.whatsapp)],
+          ['Kursi', list.join(', ')],
+          ['Jumlah', list.length + ' kursi × ' + App.rupiah(event.price)],
+          ['Total', App.rupiah(list.length * event.price)]
+        ].map(([k, v]) => App.el('tr', {}, App.el('td', {}, k), App.el('td', {}, v)))
+      );
+      modal.classList.remove('hidden');
+      document.getElementById('doBook').focus();
+    });
+    document.getElementById('cancelConfirm').addEventListener('click', () => modal.classList.add('hidden'));
+
+    const btnBook = document.getElementById('doBook');
+    btnBook.addEventListener('click', async () => {
+      btnBook.disabled = true;
+      btnBook.textContent = 'Memproses…';
+      try {
+        const res = await App.api('/api/bookings', { method: 'POST', body: { token: reg.token, seats: [...selected] } });
+        localStorage.setItem('tsg_last_booking', JSON.stringify({ code: res.booking.code, key: res.viewKey }));
+        sessionStorage.setItem('tsg_booking', JSON.stringify(res.booking));
+        App.session.clear();
+        location.replace('/sukses?code=' + encodeURIComponent(res.booking.code) + '&key=' + encodeURIComponent(res.viewKey));
+      } catch (err) {
+        modal.classList.add('hidden');
+        btnBook.disabled = false;
+        btnBook.textContent = 'Ya, Pesan';
+        App.toast(err.message, 7000);
+        if (err.status === 401) { App.session.clear(); setTimeout(() => location.replace('/pesan'), 2500); return; }
+        await refreshSeats(false);
+      }
+    });
+  })().catch(err => App.toast(err.message));
+  </script>
+</body>
+</html>

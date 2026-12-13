@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Dashboard Admin – Nobar Amal "The Sun Gazer"</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <nav class="nav solid">
+    <a class="brand" href="/">Nobar Amal<small>Dashboard Admin</small></a>
+    <div class="nav-links">
+      <span id="adminName" class="hide-sm" style="color:#999"></span>
+      <button class="btn btn-gray btn-sm hidden" id="logout">Keluar</button>
+    </div>
+  </nav>
+
+  <!-- Login -->
+  <div class="auth-page hidden" id="loginView">
+    <form class="auth-card" id="loginForm" novalidate>
+      <h1>Masuk Admin</h1>
+      <p class="lead">Halaman ini hanya untuk panitia.</p>
+      <div class="error-msg hidden" id="loginError" role="alert"></div>
+      <div class="field">
+        <input id="username" name="username" type="text" placeholder=" " autocomplete="username" required>
+        <label for="username">Username</label>
+      </div>
+      <div class="field">
+        <input id="password" name="password" type="password" placeholder=" " autocomplete="current-password" required>
+        <label for="password">Password</label>
+      </div>
+      <button class="btn btn-red btn-block" id="loginBtn" type="submit">Masuk</button>
+    </form>
+  </div>
+
+  <!-- Dashboard -->
+  <main class="page hidden" id="dashView" style="padding-bottom:60px">
+    <div class="page-head">
+      <div>
+        <h1>Laporan Pemesanan Tiket</h1>
+        <div class="sub">The Sun Gazer · CGV fX Sudirman · Sabtu, 26 Des 2026 · 09.30 WIB</div>
+      </div>
+      <div style="display:flex;gap:10px">
+        <button class="btn btn-gray btn-sm" id="refresh">&#8635; Muat ulang</button>
+        <a class="btn btn-red btn-sm" href="/api/admin/export.csv">&#8681; Unduh CSV</a>
+      </div>
+    </div>
+
+    <div class="stats" id="stats"></div>
+
+    <div class="tabs" role="tablist">
+      <button class="active" data-tab="list" role="tab">Daftar Pemesanan</button>
+      <button data-tab="map" role="tab">Denah Kursi</button>
+    </div>
+
+    <section id="tab-list">
+      <div class="toolbar">
+        <input id="search" type="search" placeholder="Cari nama, nomor WhatsApp, kode booking, atau kursi…">
+        <select id="filterStatus">
+          <option value="">Semua status</option>
+          <option value="menunggu_pembayaran">Menunggu pembayaran</option>
+          <option value="lunas">Lunas</option>
+          <option value="dibatalkan">Dibatalkan</option>
+        </select>
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>#</th><th>Kode</th><th>Nama</th><th>WhatsApp</th><th>Kursi</th>
+              <th>Jml</th><th>Total</th><th>Waktu Pesan</th><th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
+        <div class="empty hidden" id="empty">Belum ada pemesanan.</div>
+      </div>
+    </section>
+
+    <section id="tab-map" class="hidden">
+      <div class="seat-stage">
+        <div class="screen">SCREEN</div>
+        <div class="stage-label">STAGE</div>
+        <div id="seatmap"></div>
+        <div class="legend">
+          <span><i style="background:var(--seat)"></i>Tersedia</span>
+          <span><i style="background:#c68a1c"></i>Menunggu pembayaran</span>
+          <span><i style="background:var(--green)"></i>Lunas</span>
+        </div>
+        <p style="text-align:center;color:#888;font-size:13px">Arahkan kursor / ketuk kursi untuk melihat nama pemesan.</p>
+      </div>
+    </section>
+  </main>
+
+  <style>
+    .seat.adm-pending { background: #c68a1c; color: #000; cursor: help; background-image: none; }
+    .table select.status-select.menunggu_pembayaran { border-color: #8a6a1f; color: #ffcc66; }
+    .table select.status-select.lunas { border-color: #2f7a47; color: #5ee08a; }
+    .table select.status-select.dibatalkan { border-color: #7a2f2f; color: #ff8a8a; }
+    .seat.adm-paid { background: var(--green); color: #000; cursor: help; background-image: none; }
+  </style>
+
+  <script src="/js/common.js"></script>
+  <script>
+  (() => {
+    const loginView = document.getElementById('loginView');
+    const dashView = document.getElementById('dashView');
+    const logoutBtn = document.getElementById('logout');
+    const STATUS_LABEL = { menunggu_pembayaran: 'Menunggu pembayaran', lunas: 'Lunas', dibatalkan: 'Dibatalkan' };
+    let state = { bookings: [], summary: null };
+    let layout = null;
+
+    function showLogin() {
+      dashView.classList.add('hidden');
+      logoutBtn.classList.add('hidden');
+      document.getElementById('adminName').textContent = '';
+      loginView.classList.remove('hidden');
+      document.getElementById('username').focus();
+    }
+
+    async function showDashboard(username) {
+      loginView.classList.add('hidden');
+      dashView.classList.remove('hidden');
+      logoutBtn.classList.remove('hidden');
+      document.getElementById('adminName').textContent = 'Masuk sebagai ' + username;
+      if (!layout) layout = (await App.api('/api/event')).layout;
+      await load();
+    }
+
+    async function load() {
+      try {
+        state = await App.api('/api/admin/bookings');
+        renderStats();
+        renderTable();
+        renderMap();
+      } catch (err) {
+        if (err.status === 401) showLogin(); else App.toast(err.message);
+      }
+    }
+
+    function renderStats() {
+      const s = state.summary;
+      const items = [
+        ['Kursi terjual', `${s.seatsBooked}<small> / ${s.totalSeats}</small>`],
+        ['Kursi tersisa', s.seatsAvailable],
+        ['Jumlah pesanan', s.orders],
+        ['Pesanan lunas', s.paidOrders],
+        ['Total tagihan', App.rupiah(s.expectedRevenue)],
+        ['Sudah dibayar', App.rupiah(s.paidRevenue)]
+      ];
+      document.getElementById('stats').replaceChildren(...items.map(([label, value]) => {
+        const v = App.el('div', { class: 'value' });
+        v.innerHTML = String(value); // nilai numerik dari server, bukan input pengguna
+        return App.el('div', { class: 'stat' }, App.el('div', { class: 'label' }, label), v);
+      }));
+    }
+
+    function renderTable() {
+      const q = document.getElementById('search').value.trim().toLowerCase();
+      const fs = document.getElementById('filterStatus').value;
+      const rows = state.bookings.filter(b => {
+        if (fs && b.status !== fs) return false;
+        if (!q) return true;
+        return [b.code, b.name, b.whatsapp, App.formatWa(b.whatsapp), b.seats.join(' ')].join(' ').toLowerCase().includes(q);
+      });
+      const tbody = document.getElementById('tbody');
+      tbody.replaceChildren(...rows.map((b, i) => {
+        const sel = App.el('select', { 'aria-label': 'Ubah status ' + b.code },
+          ...Object.entries(STATUS_LABEL).map(([v, l]) => {
+            const o = App.el('option', { value: v }, l);
+            if (v === b.status) o.selected = true;
+            return o;
+          }));
+        sel.className = 'status-select ' + b.status;
+        sel.addEventListener('change', () => updateStatus(b, sel));
+        const waLink = App.el('a', { href: 'https://wa.me/' + b.whatsapp, target: '_blank', rel: 'noopener' }, App.formatWa(b.whatsapp));
+        return App.el('tr', {},
+          App.el('td', {}, rows.length - i),
+          App.el('td', { class: 'mono' }, b.code),
+          App.el('td', {}, b.name),
+          App.el('td', {}, waLink),
+          App.el('td', { class: 'seats' }, b.seats.join(', ')),
+          App.el('td', {}, b.seats.length),
+          App.el('td', {}, App.rupiah(b.total)),
+          App.el('td', {}, App.formatDate(b.createdAt)),
+          App.el('td', {}, sel)
+        );
+      }));
+      document.getElementById('empty').classList.toggle('hidden', rows.length > 0);
+      document.getElementById('empty').textContent = state.bookings.length ? 'Tidak ada pemesanan yang cocok.' : 'Belum ada pemesanan.';
+    }
+
+    function renderMap() {
+      const owner = new Map();
+      state.bookings.filter(b => b.status !== 'dibatalkan').forEach(b => b.seats.forEach(s => owner.set(s, b)));
+      App.renderSeatMap(document.getElementById('seatmap'), layout, {
+        booked: new Set(),
+        classFor: id => {
+          const b = owner.get(id);
+          return b ? (b.status === 'lunas' ? 'adm-paid' : 'adm-pending') : '';
+        },
+        titleFor: id => {
+          const b = owner.get(id);
+          return b ? `${id} – ${b.name} (${App.formatWa(b.whatsapp)}) · ${b.code} · ${STATUS_LABEL[b.status]}` : `${id} – tersedia`;
+        },
+        onClick: id => {
+          const b = owner.get(id);
+          App.toast(b ? `${id}: ${b.name} · ${App.formatWa(b.whatsapp)} · ${b.code} · ${STATUS_LABEL[b.status]}` : `${id}: tersedia`, 5000);
+        }
+      });
+    }
+
+    async function updateStatus(b, sel) {
+      const next = sel.value;
+      if (next === 'dibatalkan' && !confirm(`Batalkan pesanan ${b.code} (${b.name})? Kursi ${b.seats.join(', ')} akan tersedia kembali untuk pembeli lain.`)) {
+        sel.value = b.status;
+        return;
+      }
+      sel.disabled = true;
+      try {
+        await App.api('/api/admin/booking-status', { method: 'POST', body: { id: b.id, status: next } });
+        App.toast(`Status ${b.code} diubah menjadi "${STATUS_LABEL[next]}".`);
+        await load();
+      } catch (err) {
+        sel.value = b.status;
+        sel.disabled = false;
+        if (err.status === 401) showLogin(); else App.toast(err.message, 6000);
+      }
+    }
+
+    document.getElementById('search').addEventListener('input', renderTable);
+    document.getElementById('filterStatus').addEventListener('change', renderTable);
+    document.getElementById('refresh').addEventListener('click', load);
+    document.querySelectorAll('.tabs button').forEach(btn => btn.addEventListener('click', () => {
+      document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b === btn));
+      document.getElementById('tab-list').classList.toggle('hidden', btn.dataset.tab !== 'list');
+      document.getElementById('tab-map').classList.toggle('hidden', btn.dataset.tab !== 'map');
+    }));
+
+    const loginForm = document.getElementById('loginForm');
+    loginForm.addEventListener('submit', async e => {
+      e.preventDefault();
+      const errBox = document.getElementById('loginError');
+      const btn = document.getElementById('loginBtn');
+      errBox.classList.add('hidden');
+      btn.disabled = true;
+      try {
+        const res = await App.api('/api/admin/login', {
+          method: 'POST',
+          body: { username: loginForm.username.value.trim(), password: loginForm.password.value }
+        });
+        loginForm.password.value = '';
+        await showDashboard(res.username);
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    logoutBtn.addEventListener('click', async () => {
+      await App.api('/api/admin/logout', { method: 'POST' }).catch(() => {});
+      showLogin();
+    });
+
+    // Muat ulang otomatis setiap 30 detik
+    setInterval(() => { if (!dashView.classList.contains('hidden')) load(); }, 30000);
+
+    App.api('/api/admin/me').then(r => showDashboard(r.username)).catch(showLogin);
+  })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Isi Data Diri – Nobar Amal "The Sun Gazer"</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <nav class="nav">
+    <a class="brand" href="/">Nobar Amal<small>Satu Umat · Majelis 70</small></a>
+  </nav>
+
+  <div class="auth-page">
+    <form class="auth-card" id="form" novalidate>
+      <h1>Pesan Tiket</h1>
+      <p class="lead">Isi nama dan nomor WhatsApp Anda untuk lanjut memilih tempat duduk.</p>
+
+      <div class="error-msg hidden" id="error" role="alert"></div>
+
+      <div class="field">
+        <input id="name" name="name" type="text" placeholder=" " autocomplete="name" maxlength="80" required>
+        <label for="name">Nama lengkap</label>
+      </div>
+      <div class="field">
+        <input id="whatsapp" name="whatsapp" type="tel" inputmode="tel" placeholder=" " autocomplete="tel" maxlength="20" required>
+        <label for="whatsapp">Nomor WhatsApp</label>
+      </div>
+      <p class="hint">Contoh: 0812 3456 7890. Pastikan nomor aktif di WhatsApp.</p>
+
+      <button class="btn btn-red btn-block" id="submit" type="submit">Lanjut Pilih Kursi</button>
+
+      <div class="summary-mini">
+        <b style="color:#ddd">The Sun Gazer</b> · CGV fX Sudirman<br>
+        Sabtu, 26 Desember 2026 · 09.30 WIB<br>
+        Rp 100.000 / kursi (termasuk donasi Palestina)
+      </div>
+    </form>
+  </div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    const form = document.getElementById('form');
+    const errorBox = document.getElementById('error');
+    const submit = document.getElementById('submit');
+
+    const prev = App.session.get();
+    if (prev) {
+      form.name.value = prev.name || '';
+      form.whatsapp.value = prev.whatsapp ? App.formatWa(prev.whatsapp) : '';
+    }
+
+    function showError(msg) {
+      errorBox.textContent = msg;
+      errorBox.classList.remove('hidden');
+    }
+
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      errorBox.classList.add('hidden');
+      const name = form.name.value.trim();
+      const whatsapp = form.whatsapp.value.trim();
+      if (name.length < 2) return showError('Silakan masukkan nama lengkap Anda.');
+      if (!/^\+?[\d\s\-().]{9,20}$/.test(whatsapp)) return showError('Silakan masukkan nomor WhatsApp yang valid.');
+
+      submit.disabled = true;
+      submit.textContent = 'Memproses…';
+      try {
+        const reg = await App.api('/api/register', { method: 'POST', body: { name, whatsapp } });
+        App.session.set(reg);
+        location.href = '/kursi';
+      } catch (err) {
+        showError(err.message);
+        submit.disabled = false;
+        submit.textContent = 'Lanjut Pilih Kursi';
+      }
+    });
+  </script>
+</body>
+</html>
