@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pemesanan Berhasil – Nobar Amal "The Sun Gazer"</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <nav class="nav solid">
+    <a class="brand" href="/">Nobar Amal<small>Satu Umat · Majelis 70</small></a>
+  </nav>
+
+  <main class="page">
+    <div class="success-card hidden" id="card">
+      <div class="success-top">
+        <div class="check" aria-hidden="true">&#10003;</div>
+        <h1>Pemesanan Berhasil!</h1>
+        <p>Terima kasih, <b id="name"></b>. Tempat duduk Anda sudah tercatat.</p>
+      </div>
+
+      <div class="ticket">
+        <div style="color:#999;font-size:12px;letter-spacing:2px">KODE BOOKING</div>
+        <div class="code" id="code"></div>
+        <table class="rows" style="margin-top:12px">
+          <tr><td>Film</td><td>The Sun Gazer</td></tr>
+          <tr><td>Lokasi</td><td>CGV fX Sudirman</td></tr>
+          <tr><td>Jadwal</td><td>Sabtu, 26 Des 2026 · 09.30 WIB</td></tr>
+          <tr><td>WhatsApp</td><td id="wa"></td></tr>
+          <tr><td>Kursi</td><td><div class="seat-chips" id="seats"></div></td></tr>
+          <tr><td>Total</td><td id="total"></td></tr>
+          <tr><td>Status</td><td><span class="status" id="status"></span></td></tr>
+        </table>
+      </div>
+
+      <div class="pay-box">
+        <b style="color:#fff">Selesaikan pembayaran</b> sebesar <b id="total2" style="color:#fff"></b> melalui:<br>
+        • <b>QRIS</b> (scan QR pada poster acara), atau<br>
+        • Transfer <b>Bank Muamalat Indonesia</b> (kode bank 147)<br>
+        <span class="acc">303 911 7070</span><br>
+        a.n. Yayasan Satu Umat<br>
+        <span style="color:#999">Setelah membayar, kirim bukti transfer beserta kode booking ke WhatsApp panitia 0811 1011 7070.</span>
+      </div>
+
+      <div class="success-actions">
+        <a class="btn btn-green" id="waBtn" target="_blank" rel="noopener">Konfirmasi via WhatsApp</a>
+        <a class="btn btn-gray" href="/">Kembali ke Beranda</a>
+      </div>
+    </div>
+
+    <div class="success-card hidden" id="notFound">
+      <div class="success-top">
+        <h1>Data pemesanan tidak ditemukan</h1>
+        <p>Silakan hubungi panitia di 0811 1011 7070 bila Anda sudah melakukan pemesanan.</p>
+      </div>
+      <div class="success-actions"><a class="btn btn-red" href="/">Kembali ke Beranda</a></div>
+    </div>
+  </main>
+
+  <script src="/js/common.js"></script>
+  <script>
+  (async () => {
+    const params = new URLSearchParams(location.search);
+    let code = params.get('code'), key = params.get('key');
+    if (!code || !key) {
+      try { ({ code, key } = JSON.parse(localStorage.getItem('tsg_last_booking') || '{}')); } catch {}
+    }
+    let booking = null;
+    try { booking = JSON.parse(sessionStorage.getItem('tsg_booking') || 'null'); } catch {}
+    if (code && key) {
+      try { booking = (await App.api(`/api/booking?code=${encodeURIComponent(code)}&key=${encodeURIComponent(key)}`)).booking; }
+      catch { if (!booking || booking.code !== code) booking = null; }
+    }
+    if (!booking) { document.getElementById('notFound').classList.remove('hidden'); return; }
+
+    const STATUS_LABEL = { menunggu_pembayaran: 'Menunggu pembayaran', lunas: 'Lunas', dibatalkan: 'Dibatalkan' };
+    document.getElementById('name').textContent = booking.name;
+    document.getElementById('code').textContent = booking.code;
+    document.getElementById('wa').textContent = App.formatWa(booking.whatsapp);
+    document.getElementById('seats').replaceChildren(...booking.seats.map(s => App.el('span', { class: 'chip' }, s)));
+    document.getElementById('total').textContent = App.rupiah(booking.total);
+    document.getElementById('total2').textContent = App.rupiah(booking.total);
+    const st = document.getElementById('status');
+    st.textContent = STATUS_LABEL[booking.status] || booking.status;
+    st.classList.add(booking.status);
+
+    const msg = `Assalamu'alaikum, saya ingin konfirmasi pemesanan tiket Nobar Amal "The Sun Gazer".\n` +
+      `Kode booking: ${booking.code}\nNama: ${booking.name}\nKursi: ${booking.seats.join(', ')}\n` +
+      `Total: ${App.rupiah(booking.total)}\n(Bukti transfer terlampir)`;
+    document.getElementById('waBtn').href = 'https://wa.me/6281110117070?text=' + encodeURIComponent(msg);
+    document.getElementById('card').classList.remove('hidden');
+  })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "ysu-nobar-the-sun-gazer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Aplikasi pemesanan tiket Nobar Amal \"The Sun Gazer\" – CGV fX Sudirman, 26 Des 2026",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "UNLICENSED"
+}
